@@ -228,6 +228,15 @@
   "BE_v13.6.0_StarkCMR.factory.bin",
   "BE_v13.6.0_WaveshareESP32S3RS485CAN.factory.bin"
  ],
+ "v13.7.0": [
+  "BE_v13.7.0_BEComES32S3.factory.bin",
+  "BE_v13.7.0_DFRobotEdge101.factory.bin",
+  "BE_v13.7.0_ESP32DevKitV1.factory.bin",
+  "BE_v13.7.0_LilygoT-2CAN.factory.bin",
+  "BE_v13.7.0_LilygoT-CAN485.factory.bin",
+  "BE_v13.7.0_StarkCMR.factory.bin",
+  "BE_v13.7.0_WaveshareESP32S3RS485CAN.factory.bin"
+ ],
  "v9.0.0": [
   "BE_v9.0.0_LilygoT-2CAN.factory.bin",
   "BE_v9.0.0_LilygoT-CAN485.factory.bin",
