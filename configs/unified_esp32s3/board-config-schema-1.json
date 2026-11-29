@@ -72,7 +72,7 @@
     },
 
     "spi_bus": {
-      "description": "Which SPI peripheral drives this device. Two devices may share a bus if only one of them declares sck/sdi/sdo.",
+      "description": "Which SPI peripheral drives this device. The two mcp2518fd interfaces may share a bus when exactly one of them lists sck/sdi/sdo; an mcp2515 needs a bus of its own.",
       "type": "string",
       "enum": ["fspi", "hspi"]
     },
@@ -82,12 +82,22 @@
       "type": "boolean"
     },
 
+    "active_low": {
+      "description": "Outputs the board's hardware inverts - a transistor stage, an optocoupler, a relay module with active-low inputs - so the firmware drives them the other way round: true for all of this port's outputs, or a list naming the ones to flip.",
+      "oneOf": [
+        { "type": "boolean" },
+        { "type": "array", "items": { "type": "string" }, "uniqueItems": true }
+      ]
+    },
+
     "port": {
       "type": "object",
       "required": ["type", "enabled"],
       "oneOf": [
         { "$ref": "#/definitions/port_statusled" },
+        { "$ref": "#/definitions/port_i2c" },
         { "$ref": "#/definitions/port_display_ssd1306" },
+        { "$ref": "#/definitions/port_precharge_dac" },
         { "$ref": "#/definitions/port_contactor_control" },
         { "$ref": "#/definitions/port_contactor_second_battery" },
         { "$ref": "#/definitions/port_contactor_third_battery" },
@@ -130,6 +140,12 @@
           "maximum": 255,
           "default": 40
         },
+        "color_order": {
+          "description": "\"grb\" swaps red and green, for LEDs such as the WS2812D-F5 fitted to some LilyGo T-2CAN boards, which otherwise show red for OK.",
+          "type": "string",
+          "enum": ["rgb", "grb"],
+          "default": "rgb"
+        },
         "gpio": {
           "type": "object",
           "additionalProperties": false,
@@ -139,16 +155,75 @@
       }
     },
 
-    "port_display_ssd1306": {
-      "title": "SSD1306 I2C display",
+    "port_i2c": {
+      "title": "Shared I2C bus",
+      "description": "An I2C header that several devices share. A display_ssd1306 or precharge_dac port that leaves its gpio out sits on this bus.",
       "type": "object",
       "additionalProperties": false,
       "required": ["type", "enabled", "gpio"],
+      "properties": {
+        "type": { "const": "i2c" },
+        "name": { "type": "string", "maxLength": 64 },
+        "enabled": { "$ref": "#/definitions/enabled" },
+        "notes": { "$ref": "#/definitions/notes" },
+        "gpio": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["sda", "scl"],
+          "properties": {
+            "sda": { "$ref": "#/definitions/pin" },
+            "scl": { "$ref": "#/definitions/pin" }
+          }
+        }
+      }
+    },
+
+    "port_display_ssd1306": {
+      "title": "SSD1306 I2C display",
+      "description": "With gpio, the display has a bus of its own on those pins. Without, it sits on the enabled i2c port.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "enabled"],
       "properties": {
         "type": { "const": "display_ssd1306" },
         "name": { "type": "string", "maxLength": 64 },
         "enabled": { "$ref": "#/definitions/enabled" },
         "notes": { "$ref": "#/definitions/notes" },
+        "rotate_180": {
+          "description": "Turn the picture round, for a panel mounted upside down.",
+          "type": "boolean",
+          "default": false
+        },
+        "gpio": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["sda", "scl"],
+          "properties": {
+            "sda": { "$ref": "#/definitions/pin" },
+            "scl": { "$ref": "#/definitions/pin" }
+          }
+        }
+      }
+    },
+
+    "port_precharge_dac": {
+      "title": "Precharge DAC for the Chargebyte CCS battery",
+      "description": "MCP4725 whose 0-3.3 V output sets the vehicle-side precharge voltage. With gpio, it has a bus of its own on those pins; without, it sits on the enabled i2c port, which the display may share. Without this port the Chargebyte CCS battery runs with the precharge voltage uncontrolled.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "enabled"],
+      "properties": {
+        "type": { "const": "precharge_dac" },
+        "name": { "type": "string", "maxLength": 64 },
+        "enabled": { "$ref": "#/definitions/enabled" },
+        "notes": { "$ref": "#/definitions/notes" },
+        "address": {
+          "description": "7-bit I2C address of the DAC, set by its A0 pin.",
+          "type": "integer",
+          "minimum": 8,
+          "maximum": 119,
+          "default": 97
+        },
         "gpio": {
           "type": "object",
           "additionalProperties": false,
@@ -172,6 +247,7 @@
         "name": { "type": "string", "maxLength": 64 },
         "enabled": { "$ref": "#/definitions/enabled" },
         "notes": { "$ref": "#/definitions/notes" },
+        "active_low": { "$ref": "#/definitions/active_low" },
         "gpio": {
           "type": "object",
           "additionalProperties": false,
@@ -195,6 +271,7 @@
         "name": { "type": "string", "maxLength": 64 },
         "enabled": { "$ref": "#/definitions/enabled" },
         "notes": { "$ref": "#/definitions/notes" },
+        "active_low": { "$ref": "#/definitions/active_low" },
         "gpio": {
           "type": "object",
           "additionalProperties": false,
@@ -214,6 +291,7 @@
         "name": { "type": "string", "maxLength": 64 },
         "enabled": { "$ref": "#/definitions/enabled" },
         "notes": { "$ref": "#/definitions/notes" },
+        "active_low": { "$ref": "#/definitions/active_low" },
         "gpio": {
           "type": "object",
           "additionalProperties": false,
@@ -291,6 +369,17 @@
         "name": { "type": "string", "maxLength": 64 },
         "enabled": { "$ref": "#/definitions/enabled" },
         "notes": { "$ref": "#/definitions/notes" },
+        "pull": {
+          "description": "Internal pull resistor the firmware enables on the input, for boards without one of their own.",
+          "type": "string",
+          "enum": ["up", "down", "none"],
+          "default": "none"
+        },
+        "active_low": {
+          "description": "True when the inverter allows the contactors to close by pulling the input LOW, as through an optocoupler that inverts.",
+          "type": "boolean",
+          "default": false
+        },
         "gpio": {
           "type": "object",
           "additionalProperties": false,
@@ -316,6 +405,7 @@
         "name": { "type": "string", "maxLength": 64 },
         "enabled": { "$ref": "#/definitions/enabled" },
         "notes": { "$ref": "#/definitions/notes" },
+        "active_low": { "$ref": "#/definitions/active_low" },
         "gpio": {
           "type": "object",
           "additionalProperties": false,
@@ -418,6 +508,7 @@
         "name": { "type": "string", "maxLength": 64 },
         "enabled": { "$ref": "#/definitions/enabled" },
         "notes": { "$ref": "#/definitions/notes" },
+        "active_low": { "$ref": "#/definitions/active_low" },
         "de_active_high": {
           "description": "Polarity of the direction pin on half-duplex transceivers with DE and /RE tied together. True means HIGH transmits.",
           "type": "boolean",
@@ -462,6 +553,12 @@
         "name": { "type": "string", "maxLength": 64 },
         "enabled": { "$ref": "#/definitions/enabled" },
         "notes": { "$ref": "#/definitions/notes" },
+        "pull": {
+          "description": "Internal pull resistor the firmware enables on the input. \"none\" suits boards that fit their own, as main's boards do for the equipment stop.",
+          "type": "string",
+          "enum": ["up", "down", "none"],
+          "default": "none"
+        },
         "gpio": {
           "type": "object",
           "additionalProperties": false,
@@ -473,7 +570,7 @@
 
     "port_longpress_reset": {
       "title": "Momentary button with tiered long-press actions",
-      "description": "Usually the BOOT button. If no board config is loaded, the firmware falls back to GPIO0 so the access point can still be started.",
+      "description": "Usually the BOOT button. Without this port, or with no board config loaded at all, the firmware falls back to GPIO0 so the access point can still be started - unless another enabled port uses GPIO0.",
       "type": "object",
       "additionalProperties": false,
       "required": ["type", "enabled", "gpio"],
@@ -482,6 +579,12 @@
         "name": { "type": "string", "maxLength": 64 },
         "enabled": { "$ref": "#/definitions/enabled" },
         "notes": { "$ref": "#/definitions/notes" },
+        "pull": {
+          "description": "Internal pull resistor the firmware enables on the input. The button pulls the pin low, so this is normally \"up\"; \"none\" for a board that fits its own resistor.",
+          "type": "string",
+          "enum": ["up", "down", "none"],
+          "default": "up"
+        },
         "gpio": {
           "type": "object",
           "additionalProperties": false,
@@ -570,6 +673,7 @@
 
     "port_sdcard": {
       "title": "SD card over SPI",
+      "description": "Needs an SPI bus that no mcp2515 or mcp2518fd uses. Without spi_bus, the firmware picks whichever bus they leave free.",
       "type": "object",
       "additionalProperties": false,
       "required": ["type", "enabled", "gpio"],
