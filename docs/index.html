@@ -255,7 +255,11 @@ function parseConfig(bytes, target) {
     if(doc.board.mcu !== target.mcu) {
         throw new Error('This configuration is for ' + doc.board.mcu + ', not ' + target.mcu + '.');
     }
-    return typeof doc.board.name === 'string' && doc.board.name ? doc.board.name : 'Unnamed board';
+    // Named as the firmware's Hardware configuration page heads it: the board,
+    // then the pin layout, which tells apart files for the same board.
+    var name = typeof doc.board.name === 'string' && doc.board.name ? doc.board.name : 'Unnamed board';
+    var layout = typeof doc.board.pin_layout === 'string' ? doc.board.pin_layout : '';
+    return layout ? name + ' - ' + layout : name;
 }
 
 async function loadConfig(path, target) {
