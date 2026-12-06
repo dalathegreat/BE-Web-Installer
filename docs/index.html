@@ -105,7 +105,7 @@ select {
 
 <script>
 var images_by_version = {};
-var configs_by_dir = {};
+var configs_by_version = {};  // version -> image type directory -> board file paths
 
 // Where the images and board configurations come from: this repository's main
 // branch. A copy published to GitHub Pages from a fork (owner.github.io/repo/)
@@ -128,11 +128,15 @@ const SOURCE = (function() {
 const REPO_RAW = "https://raw.githubusercontent.com/" + SOURCE.repo + "/refs/heads/" + SOURCE.branch + "/";
 
 // Images that take a board configuration, and where the installer writes it.
-// The offset and size are those of the "spiffs" partition in default_16MB.csv,
-// the partition table the unified_esp32s3 build uses. The firmware reads its
-// configuration from /board.json on that partition.
+// The release workflow of Battery-Emulator puts each release's board files in
+// configs/<version>/<dir>/. A Unified image names the flash size it is built
+// for, as in BE_<version>_UnifiedESP32-S3_16M.factory.bin, and is offered the
+// files whose board.flash_mb gives that size. The offset and size are those of
+// the "spiffs" partition in that size's partition table (default_16MB.csv for
+// 16 MB). The firmware reads its configuration from /board.json there. An image
+// for another flash size is another entry here.
 const CONFIGURABLE_IMAGES = [
-    { match: "UnifiedESP32-S3", dir: "unified_esp32s3", mcu: "esp32s3", offset: 0xC90000, size: 0x360000 },
+    { match: "UnifiedESP32-S3_16M", dir: "unified_esp32s3", mcu: "esp32s3", flash_mb: 16, offset: 0xC90000, size: 0x360000 },
 ];
 // The firmware rejects anything larger (BOARD_CONFIG_MAX_BYTES in board_config.h).
 const BOARD_CONFIG_MAX_BYTES = 16384;
@@ -150,12 +154,10 @@ fetch('https://api.github.com/repos/' + SOURCE.repo + '/git/trees/' + SOURCE.bra
                 'path': t.path,
             });
         }
-        // configs/<dir>/<board>.json, leaving out the schema they point to
-        if(bits.length==3 && bits[0]=="configs" && bits[2].endsWith('.json') && !bits[2].includes('schema')) {
-            if(!configs_by_dir[bits[1]]) {
-                configs_by_dir[bits[1]] = [];
-            }
-            configs_by_dir[bits[1]].push(t.path);
+        // configs/<version>/<dir>/<board>.json, leaving out the schema they point to
+        if(bits.length==4 && bits[0]=="configs" && bits[3].endsWith('.json') && !bits[3].includes('schema')) {
+            var dirs = configs_by_version[bits[1]] = configs_by_version[bits[1]] || {};
+            (dirs[bits[2]] = dirs[bits[2]] || []).push(t.path);
         }
     });
     console.log(images_by_version);
@@ -259,7 +261,13 @@ function parseConfig(bytes, target) {
     // then the pin layout, which tells apart files for the same board.
     var name = typeof doc.board.name === 'string' && doc.board.name ? doc.board.name : 'Unnamed board';
     var layout = typeof doc.board.pin_layout === 'string' ? doc.board.pin_layout : '';
-    return layout ? name + ' - ' + layout : name;
+    var flash = doc.board.flash_mb;
+    return { name: layout ? name + ' - ' + layout : name, flash_mb: typeof flash === 'number' ? flash : null };
+}
+
+// A file that gives its board's flash size goes with the image for that size only.
+function fitsImage(c, target) {
+    return c.flash_mb === null || c.flash_mb === target.flash_mb;
 }
 
 async function loadConfig(path, target) {
@@ -269,7 +277,8 @@ async function loadConfig(path, target) {
             throw new Error('Downloading ' + path + ' failed: ' + r.status);
         }
         var bytes = new Uint8Array(await r.arrayBuffer());
-        configCache[path] = { name: parseConfig(bytes, target), bytes: bytes };
+        var c = parseConfig(bytes, target);
+        configCache[path] = { name: c.name, flash_mb: c.flash_mb, bytes: bytes };
     }
     return configCache[path];
 }
@@ -278,9 +287,10 @@ async function fillConfigs(target, generation) {
     configSel.innerHTML = '';
     addOption(configSel, '', 'Loading...');
     configSel.disabled = true;
-    var paths = configs_by_dir[target.dir] || [];
+    // The board files of the release the image comes from.
+    var paths = (configs_by_version[sel.value] || {})[target.dir] || [];
     var loaded = await Promise.all(paths.map(function(path) {
-        return loadConfig(path, target).then(function(c) { return { path: path, name: c.name }; }, function(e) {
+        return loadConfig(path, target).then(function(c) { return { path: path, name: c.name, flash_mb: c.flash_mb }; }, function(e) {
             console.error(e);
             return null;
         });
@@ -290,7 +300,7 @@ async function fillConfigs(target, generation) {
     configSel.innerHTML = '';
     addOption(configSel, '', 'Select...');
     addOption(configSel, 'none', 'None, configure later in the web UI');
-    loaded.filter(Boolean).sort(function(a, b) { return a.name.localeCompare(b.name); }).forEach(function(c) {
+    loaded.filter(function(c) { return c && fitsImage(c, target); }).sort(function(a, b) { return a.name.localeCompare(b.name); }).forEach(function(c) {
         addOption(configSel, c.path, c.name);
     });
     addOption(configSel, 'custom', 'Custom configuration file from disk...');
@@ -379,9 +389,12 @@ configFile.addEventListener('change', async function() {
     if(!file) return;
     try {
         var bytes = new Uint8Array(await file.arrayBuffer());
-        var name = parseConfig(bytes, state.target);
+        var c = parseConfig(bytes, state.target);
+        if(!fitsImage(c, state.target)) {
+            throw new Error('This configuration is for a board with ' + c.flash_mb + ' MB of flash, and this image for ' + state.target.flash_mb + ' MB.');
+        }
         if(generation !== state.generation) return;
-        state.config = { name: name + ' (' + file.name + ')', bytes: bytes };
+        state.config = { name: c.name + ' (' + file.name + ')', bytes: bytes };
         updateManifest();
     } catch(e) {
         if(generation !== state.generation) return;
