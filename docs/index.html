@@ -143,13 +143,14 @@ const REPO_RAW = "https://raw.githubusercontent.com/" + SOURCE.repo + "/refs/hea
 // The release workflow of Battery-Emulator puts each release's board files in
 // configs/<version>/<dir>/. A Unified image names the flash size it is built
 // for, as in BE_<version>_UnifiedESP32-S3_16M.factory.bin, and is offered the
-// files whose board.flash_mb gives that size. The offset and size are those of
-// the "spiffs" partition in that size's partition table (default_16MB.csv for
-// 16 MB). The firmware reads its configuration from /board.json there. An image
-// for another flash size is another entry here. The image list shows the note
-// after the image's name.
+// files whose board.flash_mb gives at least that size. The offset and size are
+// those of the "spiffs" partition in that size's partition table
+// (default_16MB.csv for 16 MB, default_8MB.csv for 8 MB). The firmware reads its
+// configuration from /board.json there. An image for another flash size is
+// another entry here. The image list shows the note after the image's name.
 const CONFIGURABLE_IMAGES = [
     { match: "UnifiedESP32-S3_16M", note: "for any ESP32-S3 board", dir: "unified_esp32s3", mcu: "esp32s3", flash_mb: 16, offset: 0xC90000, size: 0x360000 },
+    { match: "UnifiedESP32_8M", note: "for any ESP32 board with 8 MB of flash or more", dir: "unified_esp32", mcu: "esp32", flash_mb: 8, offset: 0x670000, size: 0x180000 },
 ];
 // The firmware rejects anything larger (BOARD_CONFIG_MAX_BYTES in board_config.h).
 const BOARD_CONFIG_MAX_BYTES = 16384;
@@ -368,9 +369,9 @@ function parseConfig(bytes, target) {
     return { name: layout ? name + ' - ' + layout : name, flash_mb: typeof flash === 'number' ? flash : null };
 }
 
-// A file that gives its board's flash size goes with the image for that size only.
+// A file that gives its board's flash size goes with the images that fit into it.
 function fitsImage(c, target) {
-    return c.flash_mb === null || c.flash_mb === target.flash_mb;
+    return c.flash_mb === null || c.flash_mb >= target.flash_mb;
 }
 
 async function loadConfig(path, target) {
